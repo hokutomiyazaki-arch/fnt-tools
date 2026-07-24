@@ -10,7 +10,8 @@
   "background_color": "#07111f",
   "theme_color": "#07111f",
   "icons": [
-    { "src": "FNT512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    { "src": "FNT512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ],
   "categories": ["health", "medical", "education"],
   "lang": "ja",
