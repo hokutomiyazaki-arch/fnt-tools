@@ -1,10 +1,11 @@
 // Service Worker — FNT ランダムターゲット（オフライン動作＋インストール可能化）
-const CACHE_NAME = 'fnt-target-v1.1.0';
+const CACHE_NAME = 'fnt-target-v1.2.0';
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
   './FNT512.png',
+  './logo-padded.png',
   './icon-maskable.png',
   './apple-touch-icon.png'
 ];
