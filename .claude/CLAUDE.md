@@ -18,6 +18,21 @@
 4. GitHub Pages を使う場合：`gh api -X POST repos/hokutomiyazaki-arch/fnt-tools/pages` で有効化
    （独自ドメイン/Vercelに載せたい時だけ宮崎に確認）
 
+## 🎨 ハウス標準（既存FNTアプリに揃える・最優先）
+
+**新ツールを作る前に、必ず既存サンプルを見てから作る**（見ずに一から作らない）。
+参照＝本番稼働中のFNTミニアプリ：
+- https://hokutomiyazaki-arch.github.io/interoception/ （内受容覚テスト）
+- https://hokutomiyazaki-arch.github.io/metrnome/ （メトロノーム）
+
+そこから抽出したハウス標準：
+- **配色**：ダークネイビー `--bg:#07111f / --bg-mid:#0b1a2e / --bg-card:#0f2040`、アクセント `--cyan:#06b6d4` `--blue:#3b82f6`、テキスト `#fff/#c0dff5/#7aafc8/#3a6080`、境界 `#1e3a5f`。
+- **フォント**：`M PLUS Rounded 1c`（Google Fonts CDN）。※既存が全部CDNフォントなので、ここは「外部依存禁止」の例外＝CDNフォントOK（読めなければ Hiragino Maru Gothic 等にフォールバック）。
+- **ロゴ**：`FNT512.png`（各アプリ同梱。github.io から取得可）。
+- **スプラッシュ**：ロゴ(グロー pulse)＋"Functional Neuro Training"(cyan)＋タイトル＋著作権。**タップ不要で 1.8秒後に自動フェード**（`setTimeout(()=>splash.classList.add('hidden'),1800)`）。タップゲートにしない。
+- **向き**：**縦横ロックしない**。既存アプリもしていない。「横向きにして」等の回転警告は付けない（過剰）。`viewport` は `user-scalable=no, viewport-fit=cover`。
+- **PWA**：`manifest.webmanifest`（display:standalone）＋ apple-mobile-web-app 各メタ＋ FNT512.png アイコン。
+
 ## 🧱 ツールの作り方（鉄則）
 
 - **1ツール = 1つの自己完結HTML**。外部CDN・外部フォント・外部fetchに依存しない
