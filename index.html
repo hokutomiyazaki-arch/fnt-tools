@@ -213,6 +213,25 @@ input[type="number"] {
 #btn-back { border: 1.5px solid var(--border); background: var(--bg-card); color: var(--text-mid); }
 
 @media (prefers-reduced-motion: reduce) { #ball { animation: none !important; } }
+
+/* ===== インストール案内（下部フローティング） ===== */
+#install-banner, #ios-hint {
+  position: fixed; left: 12px; right: 12px; bottom: calc(88px + var(--safe-bot));
+  z-index: 90; max-width: 460px; margin: 0 auto;
+  background: var(--bg-card); border: 1px solid var(--blue); border-radius: 14px;
+  padding: 12px 14px; box-shadow: 0 10px 34px rgba(0,0,0,.55);
+  display: none; font-weight: 700;
+}
+#install-banner { align-items: center; gap: 11px; }
+#install-banner.show, #ios-hint.show { display: flex; }
+#install-banner .ib-icon { width: 38px; height: 38px; border-radius: 9px; flex-shrink: 0; }
+#install-banner .ib-text { flex: 1; font-size: 12.5px; line-height: 1.5; color: var(--text-hi); }
+#install-banner .ib-add { flex-shrink: 0; border: none; border-radius: 10px; padding: 10px 16px; cursor: pointer;
+  background: linear-gradient(135deg, var(--blue), var(--cyan)); color: #fff; font-weight: 800; font-size: 13px; }
+#install-banner .ib-close { flex-shrink: 0; background: transparent; border: none; color: var(--text-lo);
+  font-size: 22px; line-height: 1; cursor: pointer; padding: 2px 4px; }
+#ios-hint { flex-direction: column; gap: 4px; text-align: center; border-color: var(--cyan); font-size: 13px; color: var(--text-hi); }
+#ios-hint .s { font-size: 11px; color: var(--text-mid); font-weight: 700; }
 </style>
 </head>
 <body>
@@ -346,6 +365,20 @@ input[type="number"] {
     <button id="btn-start">スタート</button>
   </div>
 </main>
+
+<!-- ============ インストール案内（非iPhone：ダウンロードポップアップ） ============ -->
+<div id="install-banner">
+  <img src="FNT512.png" class="ib-icon" alt="" onerror="this.style.display='none'">
+  <div class="ib-text">アプリとして追加できます。ホーム画面に置くと全画面で起動します。</div>
+  <button class="ib-add" id="ib-add">追加</button>
+  <button class="ib-close" id="ib-close" aria-label="閉じる">×</button>
+</div>
+
+<!-- ============ インストール案内（iPhone：Safari用ヒント） ============ -->
+<div id="ios-hint">
+  <div>📲 ホーム画面に追加するとアプリとして使えます</div>
+  <div class="s">Safari下部の「共有」→「ホーム画面に追加」</div>
+</div>
 
 <!-- ============ カウントダウン ============ -->
 <div id="countdown"></div>
@@ -621,6 +654,8 @@ input[type="number"] {
 
   function startWorkout() {
     persist();
+    $("install-banner").classList.remove("show");
+    $("ios-hint").classList.remove("show");
     enterFullscreen();
     acquireWakeLock();
     if (S.sound) beep(); // ユーザー操作起点で AudioContext を解錠
@@ -744,6 +779,46 @@ input[type="number"] {
 
   // ---------- スプラッシュ自動フェード（ハウス標準 1.8秒） ----------
   setTimeout(function () { $("splash").classList.add("hidden"); }, 1800);
+
+  // ---------- PWA：Service Worker（オフライン＋インストール可能化） ----------
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("./sw.js").catch(function () {});
+    });
+  }
+
+  function isStandalone() {
+    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  }
+
+  // ---------- インストール案内 ----------
+  var deferredPrompt = null;
+  // 非iPhone（Android/デスクトップChrome等）：ダウンロードポップアップ
+  window.addEventListener("beforeinstallprompt", function (e) {
+    e.preventDefault();
+    deferredPrompt = e;
+    if (!isStandalone() && !run) $("install-banner").classList.add("show");
+  });
+  $("ib-add").addEventListener("click", function () {
+    $("install-banner").classList.remove("show");
+    if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt = null; }
+  });
+  $("ib-close").addEventListener("click", function () { $("install-banner").classList.remove("show"); });
+  window.addEventListener("appinstalled", function () {
+    $("install-banner").classList.remove("show"); deferredPrompt = null;
+  });
+
+  // iPhone（Safariは自動プロンプト不可）：ホーム画面追加のヒント
+  var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); // iPadOS
+  if (isIOS && !isStandalone()) {
+    setTimeout(function () {
+      if (run) return;
+      var h = $("ios-hint");
+      h.classList.add("show");
+      setTimeout(function () { h.classList.remove("show"); }, 7000);
+    }, 2400);
+  }
 })();
 </script>
 </body>
