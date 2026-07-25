@@ -31,12 +31,22 @@
 - **ロゴ**：`FNT512.png`（各アプリ同梱。github.io から取得可）。
 - **スプラッシュ**：ロゴ(グロー pulse)＋"Functional Neuro Training"(cyan)＋タイトル＋著作権。**タップ不要で 1.8秒後に自動フェード**（`setTimeout(()=>splash.classList.add('hidden'),1800)`）。タップゲートにしない。
 - **向き**：**縦横ロックしない**。既存アプリもしていない。「横向きにして」等の回転警告は付けない（過剰）。`viewport` は `user-scalable=no, viewport-fit=cover`。
-- **PWA**：`manifest.webmanifest`（display:standalone）＋ apple-mobile-web-app 各メタ＋ FNT512.png アイコン。
+- **PWA**：`manifest.webmanifest`（display:standalone）＋ apple-mobile-web-app 各メタ＋ アイコン。
+  - **Service Worker (`sw.js`) 必須**。これが無いと Android/Chrome でインストール（ダウンロード）ポップアップが出ない。サンプルも全部持っている。
+  - **インストール導線**：非iPhone＝`beforeinstallprompt` を捕捉して「追加」バナー表示／iPhone＝Safari用「共有→ホーム画面に追加」ヒント（iOSは自動プロンプト不可）。
+  - **アイコンは用途で分ける**：`FNT512.png`（元ロゴ＝端いっぱい）は `purpose:any` と favicon/アプリ内用。`maskable` と apple-touch-icon は**余白付き**（ネイビー地にロゴ約66〜72%中央）。端いっぱいのロゴを maskable にすると切り抜きではみ出て「収まらない」。
+  - **アプリ内ロゴ（スプラッシュ/ヘッダー）も余白付き透過版**を使う（元ロゴは余白ゼロで枠に触れる）。
+
+## 🔎 確認ルール（今回の学び・重要）
+
+- **「OK」を出す前に、必ず公開URL（GitHub Pages＝実機相当）で確認する。** Claudeのアーティファクトは `<!doctype>/<head>/viewport` を自動補完するため、**viewport 抜けやheadの不備が隠れる**（実機スマホで縮小表示になる事故を起こした）。アーティファクトの「OK」を本番の「OK」と混同しない。
+- **サンプルを参照するときは見た目(HTML)だけでなく `manifest.json` / `sw.js` / アイコンまで開く。** 今回、HTMLだけ見て manifest/sw を見ず、インストール導線とアイコン余白を落とした。
+- スマホは**縦・横 両方**で1回ずつ確認する。
 
 ## 🧱 ツールの作り方（鉄則）
 
-- **1ツール = 1つの自己完結HTML**。外部CDN・外部フォント・外部fetchに依存しない
-  （オフラインのタブレットでも動く前提。施術現場はネット不安定）。
+- **1ツール = 1つの自己完結HTML**（画像・sw.js・manifest等の付随ファイルは同梱可）。外部fetch/外部APIには依存しない。
+  ※フォントだけは例外＝ハウス統一のため `M PLUS Rounded 1c`(CDN)を使う（サンプルが全部CDNフォント）。読めなければ丸ゴシックにフォールバック。SW でキャッシュすればオフラインでも二度目以降は効く。
 - ルートの `index.html` は「ランダムターゲット」が占有。
   2本目以降はサブフォルダ（例：`/reaction/index.html`）。
   3本目を足すときにルートをツール一覧のハブへ切り替える。
