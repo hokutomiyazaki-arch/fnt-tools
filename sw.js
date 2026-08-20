@@ -1,5 +1,5 @@
 // Service Worker — FNT ランダムターゲット（オフライン動作＋インストール可能化）
-const CACHE_NAME = 'fnt-target-v1.2.0';
+const CACHE_NAME = 'fnt-target-v1.2.1';
 const ASSETS = [
   './',
   './index.html',
