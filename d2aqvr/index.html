@@ -1,0 +1,892 @@
+<!doctype html>
+<html lang="ja">
+<head><!-- fnt-gate:start --><script data-app="fnt-tools">
+(function () {
+  'use strict';
+  var CHECK = 'https://bodydiscovery.jp/wp-json/fnt-app/v1/check';
+  var APP = document.currentScript.getAttribute('data-app');
+  var GRACE = 14 * 24 * 60 * 60 * 1000;
+  var course = 'https://bodydiscovery.jp/community/course/original-app/';
+  var codePage = 'https://bodydiscovery.jp/fnt-app-code/';
+  var overlay, sequence = 0;
+  function read(key) {
+    try { var value = localStorage.getItem(key); if (value !== null) return value; } catch (e) {}
+    try { var parts = document.cookie.split('; '); for (var i = 0; i < parts.length; i++) if (parts[i].indexOf(key + '=') === 0) return decodeURIComponent(parts[i].slice(key.length + 1)); } catch (e) {}
+    return '';
+  }
+  function write(key, value) {
+    try { if (value) localStorage.setItem(key, value); else localStorage.removeItem(key); } catch (e) {}
+    try { document.cookie = key + '=' + encodeURIComponent(value) + '; path=/; max-age=' + (value ? 31536000 : 0) + '; SameSite=Lax; Secure'; } catch (e) {}
+  }
+  function fresh() { var t = Number(read('fnt_gate_ok_at')); return t > 0 && t <= Date.now() && Date.now() - t <= GRACE; }
+  function hide() { document.documentElement.style.setProperty('visibility', 'hidden', 'important'); }
+  function show() { document.documentElement.style.removeProperty('visibility'); if (overlay) overlay.remove(); overlay = null; }
+  function element(tag, text, style) { var e = document.createElement(tag); e.textContent = text; e.setAttribute('style', style); return e; }
+  function panel(mode, error) {
+    hide(); if (overlay) overlay.remove();
+    overlay = document.createElement('div');
+    overlay.setAttribute('style', 'visibility:visible!important;position:fixed!important;inset:0!important;z-index:2147483647!important;background:#fff!important;color:#222!important;overflow:auto!important;font:18px/1.6 sans-serif!important;padding:24px!important;box-sizing:border-box!important;text-align:left!important;');
+    document.documentElement.appendChild(overlay);
+    var box = document.createElement('div'); box.setAttribute('style', 'visibility:visible!important;max-width:42rem!important;margin:2rem auto!important;'); overlay.appendChild(box);
+    function add(tag, text) { var e = element(tag, text, 'visibility:visible!important;color:#222!important;font:inherit!important;margin:1em 0!important;'); box.appendChild(e); return e; }
+    function button(text, fn) { var e = add('button', text); e.setAttribute('style', 'visibility:visible!important;display:inline-block!important;background:#155e75!important;color:white!important;font:inherit!important;padding:.6em 1em!important;border:0!important;border-radius:4px!important;cursor:pointer!important;'); e.type = 'button'; e.onclick = fn; return e; }
+    if (mode === 'checking') { add('p', '確認しています…'); return; }
+    var heading = add('h1', 'このアプリは FNTニューロコミュニティ会員専用です'); heading.style.setProperty('font-size', '1.4em', 'important');
+    if (mode === 'offline') { add('p', '電波のある所で、一度開き直してください。'); button('もう一度ためす', function () { check(false); }); return; }
+    if (mode === 'no_code') {
+      add('p', 'コミュニティのコース「オリジナルアプリ」のレッスンから開いてください。');
+      var link = add('a', 'コミュニティを開く'); link.href = course; link.style.setProperty('color', '#155e75', 'important');
+      add('p', 'ホーム画面に追加したアプリでこの画面が出たときは、会員コードを入れると使えます。');
+    } else add('p', 'このアカウントでは、いまはご利用いただけません。');
+    var input = document.createElement('input'); input.type = 'text'; input.placeholder = '会員コードを入れてください'; input.setAttribute('aria-label', '会員コード'); input.setAttribute('style', 'visibility:visible!important;display:block!important;box-sizing:border-box!important;width:100%!important;max-width:24em!important;color:#222!important;background:white!important;font:inherit!important;padding:.6em!important;border:1px solid #777!important;'); box.appendChild(input);
+    button('使う', function () { write('fnt_gate_code', input.value.trim()); write('fnt_gate_ok_at', ''); if (!input.value.trim()) { panel('no_code', true); return; } check(true); });
+    if (error) { var msg = add('p', 'コードが違います'); msg.setAttribute('role', 'alert'); }
+    var codeLink = add('a', '会員コードを確かめる'); codeLink.href = codePage; codeLink.style.setProperty('display', 'block', 'important'); codeLink.style.setProperty('color', '#155e75', 'important');
+  }
+  function check(manual) {
+    var code = read('fnt_gate_code'), id = ++sequence;
+    if (!code) { panel('no_code', manual); return; }
+    if (!fresh()) panel('checking');
+    // 🔴 タイムアウトで「電波のある所で」を出したあとでも、遅れて届いた答えは使う（アプリの起動時のアラートで待たされることがある）
+    var timer = setTimeout(function () { if (id === sequence && !fresh()) panel('offline'); }, 8000);
+    fetch(CHECK + '?c=' + encodeURIComponent(code) + '&app=' + encodeURIComponent(APP), {cache:'no-store', credentials:'omit'}).then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); }).then(function (data) {
+      clearTimeout(timer);
+      if (id !== sequence) return;
+      if (data.ok === true) { write('fnt_gate_ok_at', String(Date.now())); show(); }
+      else if (data.ok === false) { write('fnt_gate_code', ''); write('fnt_gate_ok_at', ''); panel(data.reason === 'not_member' ? 'revoked' : 'no_code', manual && data.reason !== 'not_member'); }
+      else throw new Error('response');
+    }).catch(function () { clearTimeout(timer); if (id === sequence && !fresh()) panel('offline'); });
+  }
+  var hash = location.hash.slice(1).split('&');
+  var kept = [], found = '';
+  hash.forEach(function (part) { if (part.indexOf('fntpass=') === 0) { try { found = decodeURIComponent(part.slice(8)); } catch (e) {} } else if (part) kept.push(part); });
+  if (found) { write('fnt_gate_code', found); write('fnt_gate_ok_at', ''); }
+  if (hash.length !== kept.length) { try { history.replaceState(null, '', location.pathname + location.search + (kept.length ? '#' + kept.join('&') : '')); } catch (e) {} }
+  check(false);
+}());
+
+</script><!-- fnt-gate:end -->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#07111f">
+<title>FNT ランダムターゲット</title>
+<meta name="description" content="視覚トレーニング（VOR・インフィニティウォーク）用のランダムターゲット表示ツール">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FNTターゲット">
+<link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<style>
+@import url('https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap');
+
+:root {
+  --bg: #07111f;
+  --bg-mid: #0b1a2e;
+  --bg-card: #0f2040;
+  --blue: #3b82f6;
+  --cyan: #06b6d4;
+  --text-hi: #ffffff;
+  --text-mid: #c0dff5;
+  --text-lo: #7aafc8;
+  --text-dim: #3a6080;
+  --border: #1e3a5f;
+  --r: 14px;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bot: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+  /* 刺激色（設定可能） */
+  --c-red: #E5352B;
+  --c-blue: #2563EB;
+  --c-green: #17A34A;
+  --c-orange: #EA8000;
+}
+
+* , *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { width: 100%; min-height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text-hi);
+  font-family: 'M PLUS Rounded 1c', 'Hiragino Maru Gothic ProN', 'Noto Sans JP', system-ui, sans-serif;
+  font-weight: 700;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+button { font-family: inherit; }
+:focus-visible { outline: 2.5px solid var(--cyan); outline-offset: 2px; }
+
+/* ===== スプラッシュ（ロゴパルス→自動フェード） ===== */
+#splash {
+  position: fixed; inset: 0; z-index: 100;
+  background: var(--bg);
+  display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 16px;
+  transition: opacity .5s ease;
+}
+#splash.hidden { opacity: 0; pointer-events: none; }
+.splash-logo {
+  width: 104px; height: 104px; object-fit: contain; border-radius: 24px;
+  animation: logo-pulse 2s ease-in-out infinite;
+}
+@keyframes logo-pulse {
+  0%, 100% { box-shadow: 0 0 30px rgba(59,130,246,.25); }
+  50% { box-shadow: 0 0 58px rgba(59,130,246,.55); }
+}
+.splash-brand { font-size: 12px; font-weight: 800; letter-spacing: .14em; color: var(--cyan); text-align: center; }
+.splash-title { font-size: 24px; font-weight: 900; text-align: center; color: var(--text-hi); line-height: 1.3; }
+.splash-copy { position: absolute; bottom: calc(16px + var(--safe-bot)); font-size: 11px; color: var(--text-dim); font-weight: 700; text-align: center; }
+@media (prefers-reduced-motion: reduce) { .splash-logo { animation: none; } }
+
+/* ===== 設定画面 ===== */
+#setup {
+  max-width: 680px;
+  margin: 0 auto;
+  padding: calc(22px + var(--safe-top)) calc(18px + var(--safe-r)) 120px calc(18px + var(--safe-l));
+}
+.app-head { margin-bottom: 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.app-head .brandrow { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.app-head .brandrow img { width: 34px; height: 34px; border-radius: 9px; }
+.app-head .eyebrow { font-size: 11px; letter-spacing: .2em; text-transform: uppercase; color: var(--cyan); font-weight: 800; }
+.app-head h1 { font-size: 25px; font-weight: 900; letter-spacing: .01em; text-wrap: balance; }
+.app-head p { color: var(--text-lo); font-size: 13.5px; font-weight: 700; }
+.app-head .sci {
+  margin-top: 12px; padding: 12px 14px;
+  border-left: 3px solid var(--cyan);
+  background: var(--bg-card); border-radius: 0 10px 10px 0;
+  font-size: 12.5px; line-height: 1.8; color: var(--text-mid); font-weight: 700;
+}
+.app-head .sci b { color: var(--cyan); font-weight: 800; }
+
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  padding: 16px 16px 18px;
+  margin-bottom: 14px;
+}
+.card h2 { font-size: 12px; font-weight: 800; letter-spacing: .1em; color: var(--text-lo); margin-bottom: 12px; display: flex; align-items: center; gap: 7px; }
+.card h2::before { content: ''; width: 6px; height: 6px; background: var(--cyan); border-radius: 50%; flex-shrink: 0; }
+
+.seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.seg button {
+  flex: 1 0 auto; min-height: 46px; padding: 8px 14px;
+  border: 1.5px solid var(--border); border-radius: 10px;
+  background: var(--bg-mid); color: var(--text-mid);
+  font-size: 15px; font-weight: 700; cursor: pointer; transition: all .15s;
+}
+.seg button:active { transform: scale(.97); }
+.seg button.on { border-color: var(--blue); background: rgba(59,130,246,.14); color: #fff; }
+.seg.small button { min-height: 42px; font-size: 14px; flex: 1 1 calc(25% - 8px); }
+
+.row { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.row label { font-size: 13.5px; color: var(--text-lo); min-width: 4.5em; font-weight: 700; }
+input[type="range"] { flex: 1; accent-color: var(--cyan); min-height: 34px; }
+.num-val { font-variant-numeric: tabular-nums; font-weight: 800; font-size: 16px; min-width: 4.2em; text-align: right; color: var(--text-hi); }
+input[type="number"] {
+  width: 88px; min-height: 44px; font-size: 17px; text-align: center;
+  border: 1.5px solid var(--border); border-radius: 10px;
+  background: var(--bg-mid); color: var(--text-hi);
+  font-family: inherit; font-variant-numeric: tabular-nums;
+}
+
+/* 色チップ */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips button {
+  display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 14px;
+  border: 1.5px solid var(--border); border-radius: 22px;
+  background: var(--bg-mid); color: var(--text-mid);
+  font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.chips button .dot { width: 16px; height: 16px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.2); }
+.chips button.on { border-color: var(--blue); background: rgba(59,130,246,.14); color: #fff; }
+.hint { margin-top: 10px; font-size: 12.5px; color: var(--text-lo); font-weight: 700; line-height: 1.7; }
+
+.toggle-row { display: flex; justify-content: space-between; align-items: center; min-height: 46px; gap: 12px; }
+.toggle-row + .toggle-row { border-top: 1px solid var(--border); }
+.toggle-row span { font-size: 14.5px; color: var(--text-mid); }
+.switch { position: relative; width: 52px; height: 30px; border-radius: 15px; border: none; cursor: pointer; background: var(--border); transition: background .15s; flex-shrink: 0; }
+.switch::after { content: ''; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.4); transition: left .15s; }
+.switch.on { background: var(--cyan); }
+.switch.on::after { left: 25px; }
+
+.start-bar {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  padding: 12px calc(18px + var(--safe-r)) calc(12px + var(--safe-bot)) calc(18px + var(--safe-l));
+  background: linear-gradient(to top, var(--bg) 70%, transparent);
+}
+.start-bar button {
+  display: block; width: 100%; max-width: 640px; margin: 0 auto;
+  min-height: 58px; border: none; border-radius: 14px;
+  background: linear-gradient(135deg, var(--blue), var(--cyan)); color: #fff;
+  font-size: 19px; font-weight: 900; letter-spacing: .06em; cursor: pointer;
+  box-shadow: 0 8px 22px rgba(6,182,212,.28);
+}
+.start-bar button:active { transform: translateY(1px); }
+
+/* ===== ワークアウト画面（刺激は白/黒の設定可能な背景に表示＝視認性優先） ===== */
+#stage {
+  display: none; position: fixed; inset: 0; z-index: 50;
+  align-items: center; justify-content: center;
+  user-select: none; -webkit-user-select: none; touch-action: manipulation;
+}
+#stage.white { background: #FFFFFF; }
+#stage.black { background: #000000; }
+#stimulus { font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; text-align: center; letter-spacing: .02em; white-space: nowrap; }
+#hud {
+  position: absolute; top: 0; left: 0; right: 0;
+  display: flex; justify-content: space-between; align-items: center;
+  padding: calc(10px + var(--safe-top)) calc(18px + var(--safe-r)) 0 calc(18px + var(--safe-l));
+  font-size: 15px; font-weight: 800; font-variant-numeric: tabular-nums; opacity: .45; pointer-events: none;
+}
+#stage.white #hud { color: #333; }
+#stage.black #hud { color: #ccc; }
+#progress { position: absolute; bottom: 0; left: 0; height: 4px; background: var(--cyan); width: 0%; }
+
+/* 回転ボール */
+#ball {
+  display: none; border-radius: 50%; position: relative; overflow: hidden;
+  background-color: #F2EFE9;
+  background-image: repeating-linear-gradient(var(--seam-angle, 0deg), transparent 0, transparent var(--gap, 34px), #C43D3D var(--gap, 34px), #C43D3D calc(var(--gap, 34px) + 10px));
+  background-size: 200% 200%;
+}
+#ball::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.85) 0%, rgba(255,255,255,0) 42%), radial-gradient(circle at 68% 78%, rgba(0,0,0,0) 40%, rgba(0,0,0,0.42) 100%);
+}
+@keyframes seamV { from { background-position: 0 0; } to { background-position: 0 var(--travel, 88px); } }
+@keyframes seamH { from { background-position: 0 0; } to { background-position: var(--travel, 88px) 0; } }
+@keyframes seamD { from { background-position: 0 0; } to { background-position: var(--travel, 88px) var(--travel, 88px); } }
+
+/* カウントダウン */
+#countdown { display: none; position: fixed; inset: 0; z-index: 60; align-items: center; justify-content: center; font-size: 30vmin; font-weight: 900; font-variant-numeric: tabular-nums; }
+
+/* 結果 */
+#result { display: none; max-width: 680px; margin: 0 auto; padding: calc(24px + var(--safe-top)) calc(18px + var(--safe-r)) calc(40px + var(--safe-bot)) calc(18px + var(--safe-l)); }
+#result h1 { font-size: 22px; font-weight: 900; margin-bottom: 4px; }
+#result .meta { color: var(--text-lo); font-size: 14px; margin-bottom: 18px; font-weight: 700; }
+.answer { background: var(--bg-card); border: 1.5px solid var(--blue); border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; }
+.answer .label { font-size: 12.5px; font-weight: 800; color: var(--text-lo); }
+.answer .big { font-size: 34px; font-weight: 900; color: var(--cyan); font-variant-numeric: tabular-nums; line-height: 1.2; }
+#history { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 24px; }
+#history .h-chip { min-width: 44px; padding: 8px 12px; text-align: center; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-card); font-weight: 900; font-size: 17px; font-variant-numeric: tabular-nums; color: var(--text-hi); }
+.result-hd { font-size: 12px; color: var(--text-lo); letter-spacing: .1em; font-weight: 800; margin: 18px 0 6px; }
+.result-btns { display: flex; gap: 12px; }
+.result-btns button { flex: 1; min-height: 54px; border-radius: 14px; font-size: 17px; font-weight: 800; cursor: pointer; }
+#btn-again { border: none; background: linear-gradient(135deg, var(--blue), var(--cyan)); color: #fff; }
+#btn-back { border: 1.5px solid var(--border); background: var(--bg-card); color: var(--text-mid); }
+
+@media (prefers-reduced-motion: reduce) { #ball { animation: none !important; } }
+
+/* ===== インストール案内（下部フローティング） ===== */
+#install-banner, #ios-hint {
+  position: fixed; left: 12px; right: 12px; bottom: calc(88px + var(--safe-bot));
+  z-index: 90; max-width: 460px; margin: 0 auto;
+  background: var(--bg-card); border: 1px solid var(--blue); border-radius: 14px;
+  padding: 12px 14px; box-shadow: 0 10px 34px rgba(0,0,0,.55);
+  display: none; font-weight: 700;
+}
+#install-banner { align-items: center; gap: 11px; }
+#install-banner.show, #ios-hint.show { display: flex; }
+#install-banner .ib-icon { width: 38px; height: 38px; border-radius: 9px; flex-shrink: 0; }
+#install-banner .ib-text { flex: 1; font-size: 12.5px; line-height: 1.5; color: var(--text-hi); }
+#install-banner .ib-add { flex-shrink: 0; border: none; border-radius: 10px; padding: 10px 16px; cursor: pointer;
+  background: linear-gradient(135deg, var(--blue), var(--cyan)); color: #fff; font-weight: 800; font-size: 13px; }
+#install-banner .ib-close { flex-shrink: 0; background: transparent; border: none; color: var(--text-lo);
+  font-size: 22px; line-height: 1; cursor: pointer; padding: 2px 4px; }
+#ios-hint { flex-direction: column; gap: 4px; text-align: center; border-color: var(--cyan); font-size: 13px; color: var(--text-hi); }
+#ios-hint .s { font-size: 11px; color: var(--text-mid); font-weight: 700; }
+</style>
+</head>
+<body>
+
+<!-- ============ スプラッシュ（起動画面・自動で消える） ============ -->
+<div id="splash">
+  <img src="logo-padded.png" alt="FNT" class="splash-logo" onerror="this.style.display='none'">
+  <div class="splash-brand">Functional&nbsp;&nbsp;Neuro&nbsp;&nbsp;Training</div>
+  <div class="splash-title">ランダムターゲット</div>
+  <div class="splash-copy">© Functional Neuro Training. All rights reserved.</div>
+</div>
+
+<!-- ============ 設定画面 ============ -->
+<main id="setup">
+  <header class="app-head">
+    <div class="brandrow">
+      <img src="logo-padded.png" alt="" onerror="this.style.display='none'">
+      <div class="eyebrow">FNT VISUAL TARGET</div>
+    </div>
+    <h1>ランダムターゲット</h1>
+    <p>視覚トレーニング（VOR・インフィニティウォークなど）用のランダム表示ツール。縦・横どちらの向きでも使えます。</p>
+    <p class="sci">ターゲットが一定のリズムで変わり続けることで、注意が繰り返し引き戻され、「見飽きて注意がそれる」状態（慣れ）を防ぎます。新しい・変化する刺激を検出して注意を向け直す脳のはたらき（<b>セイリエンス・ネットワーク</b>＝前部島皮質と前帯状皮質背側部）を利用し、ぼんやりした状態に戻らず集中を保ちやすくする狙いです。</p>
+  </header>
+
+  <section class="card">
+    <h2>表示するもの</h2>
+    <div class="seg small" id="seg-mode">
+      <button data-v="number">数字</button>
+      <button data-v="hiragana">ひらがな</button>
+      <button data-v="katakana">カタカナ</button>
+      <button data-v="alpha">ABC</button>
+      <button data-v="word-animal">単語(動物)</button>
+      <button data-v="word-object">単語(もの)</button>
+      <button data-v="arrow">矢印</button>
+      <button data-v="ball">回転ボール</button>
+    </div>
+    <div class="row" id="opt-range">
+      <label>数字の範囲</label>
+      <input type="number" id="num-min" min="0" max="998" value="1" inputmode="numeric"> 〜
+      <input type="number" id="num-max" min="1" max="999" value="20" inputmode="numeric">
+    </div>
+    <div id="opt-ballspeed" style="display:none">
+      <div class="row"><label>回転の速さ</label></div>
+      <div class="seg small" id="seg-ballspeed">
+        <button data-v="slow">ゆっくり</button>
+        <button data-v="mid">ふつう</button>
+        <button data-v="fast">速い</button>
+        <button data-v="random">ランダム</button>
+      </div>
+      <p class="hint">縦回転・横回転・斜め回転・無回転がランダムで表示されます。回転方向をコールさせる使い方を想定しています。</p>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>ワークアウト時間</h2>
+    <div class="seg small" id="seg-duration">
+      <button data-v="30">30秒</button>
+      <button data-v="60">1分</button>
+      <button data-v="90">1分30秒</button>
+      <button data-v="120">2分</button>
+      <button data-v="180">3分</button>
+      <button data-v="0">∞ 手動終了</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>テンポ（切り替わる速さ）</h2>
+    <div class="seg" id="seg-tempo-type">
+      <button data-v="fixed">一定</button>
+      <button data-v="random">ランダム</button>
+    </div>
+    <div class="row" id="tempo-fixed-row">
+      <label>間隔</label>
+      <input type="range" id="tempo-fixed" min="0.4" max="5" step="0.1" value="1.5">
+      <span class="num-val" id="tempo-fixed-val">1.5秒</span>
+    </div>
+    <div id="tempo-random-rows" style="display:none">
+      <div class="row">
+        <label>最短</label>
+        <input type="range" id="tempo-min" min="0.4" max="5" step="0.1" value="0.8">
+        <span class="num-val" id="tempo-min-val">0.8秒</span>
+      </div>
+      <div class="row">
+        <label>最長</label>
+        <input type="range" id="tempo-max" min="0.4" max="5" step="0.1" value="2.5">
+        <span class="num-val" id="tempo-max-val">2.5秒</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="card-size">
+    <h2>表示サイズ</h2>
+    <div class="seg small" id="seg-size">
+      <button data-v="s">小</button>
+      <button data-v="m">中</button>
+      <button data-v="l">大</button>
+      <button data-v="xl">特大</button>
+      <button data-v="random">ランダム</button>
+    </div>
+  </section>
+
+  <section class="card" id="card-color">
+    <h2>文字の色（複数選ぶとランダム表示）</h2>
+    <div class="chips" id="chips-color">
+      <button data-v="standard"><span class="dot" style="background:linear-gradient(135deg,#111 50%,#eee 50%)"></span>標準（黒/白）</button>
+      <button data-v="red"><span class="dot" style="background:#E5352B"></span>赤</button>
+      <button data-v="blue"><span class="dot" style="background:#2563EB"></span>青</button>
+      <button data-v="green"><span class="dot" style="background:#17A34A"></span>緑</button>
+      <button data-v="orange"><span class="dot" style="background:#EA8000"></span>オレンジ</button>
+    </div>
+    <p class="hint">ストループ課題の例：「赤の数字は足す・青の数字は引く」。数字モードなら終了画面に正解が自動表示されます。クライアントの色の見え方に合わせて、使う色だけを選んでください。</p>
+  </section>
+
+  <section class="card">
+    <h2>画面と音</h2>
+    <div class="toggle-row">
+      <span>背景を黒にする（白文字）</span>
+      <button class="switch" id="sw-bg" aria-label="背景を黒にする"></button>
+    </div>
+    <div class="toggle-row">
+      <span>切り替え音を鳴らす</span>
+      <button class="switch" id="sw-sound" aria-label="切り替え音を鳴らす"></button>
+    </div>
+    <div class="toggle-row">
+      <span>残り時間を表示する</span>
+      <button class="switch on" id="sw-timer" aria-label="残り時間を表示する"></button>
+    </div>
+  </section>
+
+  <div class="start-bar">
+    <button id="btn-start">スタート</button>
+  </div>
+</main>
+
+<!-- ============ インストール案内（非iPhone：ダウンロードポップアップ） ============ -->
+<div id="install-banner">
+  <img src="logo-padded.png" class="ib-icon" alt="" onerror="this.style.display='none'">
+  <div class="ib-text">アプリとして追加できます。ホーム画面に置くと全画面で起動します。</div>
+  <button class="ib-add" id="ib-add">追加</button>
+  <button class="ib-close" id="ib-close" aria-label="閉じる">×</button>
+</div>
+
+<!-- ============ インストール案内（iPhone：Safari用ヒント） ============ -->
+<div id="ios-hint">
+  <div>📲 ホーム画面に追加するとアプリとして使えます</div>
+  <div class="s">Safari下部の「共有」→「ホーム画面に追加」</div>
+</div>
+
+<!-- ============ カウントダウン ============ -->
+<div id="countdown"></div>
+
+<!-- ============ ワークアウト画面 ============ -->
+<div id="stage" class="white">
+  <div id="hud">
+    <span id="hud-count"></span>
+    <span id="hud-timer"></span>
+  </div>
+  <div id="stimulus"></div>
+  <div id="ball"></div>
+  <div id="progress"></div>
+</div>
+
+<!-- ============ 結果画面 ============ -->
+<main id="result">
+  <h1>おつかれさまでした</h1>
+  <p class="meta" id="result-meta"></p>
+  <div id="result-answers"></div>
+  <div class="result-hd">表示された順番</div>
+  <div id="history"></div>
+  <div class="result-btns">
+    <button id="btn-again">もう一度</button>
+    <button id="btn-back">設定に戻る</button>
+  </div>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- データ ----------
+  var HIRAGANA = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめもやゆよらりるれろわ".split("");
+  var KATAKANA = "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワ".split("");
+  var ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+  var ARROWS = ["↑", "↓", "←", "→"];
+  var ANIMALS = ["イヌ","ネコ","ウマ","ウシ","サル","トリ","ゾウ","キリン","ライオン","トラ","クマ","ウサギ","ネズミ","ヘビ","カエル","パンダ","コアラ","シカ","ワシ","フクロウ","ペンギン","イルカ","クジラ","サメ","タコ","イカ","カニ","アリ","ハチ","チョウ","トンボ","ヒツジ","ヤギ","ブタ","ニワトリ","カメ","ラクダ","リス","キツネ","タヌキ"];
+  var OBJECTS = ["ツクエ","イス","カサ","トケイ","メガネ","カバン","クツ","ボウシ","ハサミ","エンピツ","ノート","コップ","サラ","スプーン","フォーク","テレビ","デンワ","カメラ","カギ","マド","ドア","クルマ","ジテンシャ","デンシャ","ヒコウキ","フネ","ハシ","タオル","カガミ","ホン","シンブン","ラジオ","ソファ","ボール","フウセン","タイコ","イシ","ロウソク","ハタ","フデ"];
+  var COLOR_HEX = { red: "#E5352B", blue: "#2563EB", green: "#17A34A", orange: "#EA8000" };
+  var BALL_SPEEDS = { slow: 1.4, mid: 0.75, fast: 0.38 };
+  var BALL_ROTATIONS = [
+    { key: "v",  label: "縦回転",   anim: "seamV", angle: 0 },
+    { key: "h",  label: "横回転",   anim: "seamH", angle: 90 },
+    { key: "d",  label: "斜め回転", anim: "seamD", angle: 45 },
+    { key: "none", label: "無回転", anim: "",      angle: 30 }
+  ];
+
+  // ---------- 設定 state ----------
+  var S = {
+    mode: "number",
+    numMin: 1, numMax: 20,
+    duration: 60,
+    tempoType: "fixed", tempoFixed: 1.5, tempoMin: 0.8, tempoMax: 2.5,
+    size: "l",
+    colors: ["standard"],
+    bgBlack: false, sound: false, showTimer: true,
+    ballSpeed: "mid"
+  };
+  try {
+    var saved = JSON.parse(localStorage.getItem("fnt-target-settings") || "null");
+    if (saved && typeof saved === "object") { for (var k in S) { if (k in saved) S[k] = saved[k]; } }
+  } catch (e) {}
+
+  function persist() {
+    try { localStorage.setItem("fnt-target-settings", JSON.stringify(S)); } catch (e) {}
+  }
+
+  // ---------- 設定 UI ----------
+  function $(id) { return document.getElementById(id); }
+
+  function bindSeg(el, get, set) {
+    var btns = el.querySelectorAll("button");
+    function paint() {
+      var v = String(get());
+      btns.forEach(function (b) { b.classList.toggle("on", b.dataset.v === v); });
+    }
+    btns.forEach(function (b) {
+      b.addEventListener("click", function () { set(b.dataset.v); paint(); persist(); });
+    });
+    paint();
+    return paint;
+  }
+
+  bindSeg($("seg-mode"), function () { return S.mode; }, function (v) { S.mode = v; refreshVisibility(); });
+  bindSeg($("seg-duration"), function () { return S.duration; }, function (v) { S.duration = parseInt(v, 10); });
+  bindSeg($("seg-size"), function () { return S.size; }, function (v) { S.size = v; });
+  bindSeg($("seg-ballspeed"), function () { return S.ballSpeed; }, function (v) { S.ballSpeed = v; });
+  bindSeg($("seg-tempo-type"), function () { return S.tempoType; }, function (v) { S.tempoType = v; refreshVisibility(); });
+
+  function bindRange(id, valId, get, set) {
+    var input = $(id), out = $(valId);
+    function paint() { input.value = get(); out.textContent = get().toFixed(1) + "秒"; }
+    input.addEventListener("input", function () { set(parseFloat(input.value)); out.textContent = parseFloat(input.value).toFixed(1) + "秒"; persist(); });
+    paint();
+  }
+  bindRange("tempo-fixed", "tempo-fixed-val", function () { return S.tempoFixed; }, function (v) { S.tempoFixed = v; });
+  bindRange("tempo-min", "tempo-min-val", function () { return S.tempoMin; }, function (v) { S.tempoMin = v; });
+  bindRange("tempo-max", "tempo-max-val", function () { return S.tempoMax; }, function (v) { S.tempoMax = v; });
+
+  $("num-min").value = S.numMin;
+  $("num-max").value = S.numMax;
+  $("num-min").addEventListener("change", function () { S.numMin = parseInt(this.value, 10) || 0; persist(); });
+  $("num-max").addEventListener("change", function () { S.numMax = parseInt(this.value, 10) || 1; persist(); });
+
+  // 色チップ（複数選択）
+  var colorBtns = document.querySelectorAll("#chips-color button");
+  function paintColors() {
+    colorBtns.forEach(function (b) { b.classList.toggle("on", S.colors.indexOf(b.dataset.v) !== -1); });
+  }
+  colorBtns.forEach(function (b) {
+    b.addEventListener("click", function () {
+      var v = b.dataset.v, i = S.colors.indexOf(v);
+      if (i === -1) S.colors.push(v);
+      else if (S.colors.length > 1) S.colors.splice(i, 1); // 最低1色は残す
+      paintColors(); persist();
+    });
+  });
+  paintColors();
+
+  function bindSwitch(id, get, set) {
+    var el = $(id);
+    function paint() { el.classList.toggle("on", !!get()); }
+    el.addEventListener("click", function () { set(!get()); paint(); persist(); });
+    paint();
+  }
+  bindSwitch("sw-bg", function () { return S.bgBlack; }, function (v) { S.bgBlack = v; });
+  bindSwitch("sw-sound", function () { return S.sound; }, function (v) { S.sound = v; });
+  bindSwitch("sw-timer", function () { return S.showTimer; }, function (v) { S.showTimer = v; });
+
+  function refreshVisibility() {
+    $("opt-range").style.display = S.mode === "number" ? "" : "none";
+    $("opt-ballspeed").style.display = S.mode === "ball" ? "" : "none";
+    $("card-color").style.display = S.mode === "ball" ? "none" : "";
+    $("tempo-fixed-row").style.display = S.tempoType === "fixed" ? "" : "none";
+    $("tempo-random-rows").style.display = S.tempoType === "random" ? "" : "none";
+  }
+  refreshVisibility();
+
+  // ---------- 音 ----------
+  var audioCtx = null;
+  function beep() {
+    if (!S.sound) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.frequency.value = 880; o.type = "sine";
+      g.gain.setValueAtTime(0.25, audioCtx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.09);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(); o.stop(audioCtx.currentTime + 0.1);
+    } catch (e) {}
+  }
+
+  // ---------- Wake Lock / フルスクリーン ----------
+  var wakeLock = null;
+  function acquireWakeLock() {
+    if (navigator.wakeLock && navigator.wakeLock.request) {
+      navigator.wakeLock.request("screen").then(function (l) { wakeLock = l; }).catch(function () {});
+    }
+  }
+  function releaseWakeLock() {
+    if (wakeLock) { wakeLock.release().catch(function () {}); wakeLock = null; }
+  }
+  function enterFullscreen() {
+    var el = document.documentElement;
+    var fn = el.requestFullscreen || el.webkitRequestFullscreen;
+    if (fn) { try { fn.call(el).catch(function () {}); } catch (e) {} }
+  }
+  function exitFullscreen() {
+    var fn = document.exitFullscreen || document.webkitExitFullscreen;
+    if (fn && (document.fullscreenElement || document.webkitFullscreenElement)) {
+      try { fn.call(document).catch(function () {}); } catch (e) {}
+    }
+  }
+
+  // ---------- ワークアウト ----------
+  var run = null; // 実行中セッション
+
+  function rand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+  function randInt(min, max) { return min + Math.floor(Math.random() * (max - min + 1)); }
+
+  function pickOnce() {
+    switch (S.mode) {
+      case "number": return pickNumber();
+      case "hiragana": return { text: rand(HIRAGANA) };
+      case "katakana": return { text: rand(KATAKANA) };
+      case "alpha": return { text: rand(ALPHA) };
+      case "word-animal": return { text: rand(ANIMALS) };
+      case "word-object": return { text: rand(OBJECTS) };
+      case "arrow": return { text: rand(ARROWS) };
+      case "ball": return { rotation: rand(BALL_ROTATIONS) };
+    }
+  }
+  function pickNumber() {
+    var lo = Math.min(S.numMin, S.numMax), hi = Math.max(S.numMin, S.numMax);
+    var n = randInt(lo, hi);
+    return { text: String(n), value: n };
+  }
+
+  function sizeVmin() {
+    var base;
+    switch (S.size === "random" ? rand(["s", "m", "l", "xl"]) : S.size) {
+      case "s": base = 12; break;
+      case "m": base = 24; break;
+      case "l": base = 40; break;
+      default: base = 58;
+    }
+    // 単語は文字数が多いので縮める
+    if (S.mode === "word-animal" || S.mode === "word-object") base *= 0.42;
+    return base;
+  }
+
+  function pickColor() {
+    var key = rand(S.colors);
+    if (key === "standard") return { key: "standard", hex: S.bgBlack ? "#FFFFFF" : "#111111" };
+    return { key: key, hex: COLOR_HEX[key] };
+  }
+
+  function showTick() {
+    if (!run) return;
+    var stim = $("stimulus"), ball = $("ball");
+
+    if (S.mode === "ball") {
+      var rot = rand(BALL_ROTATIONS);
+      // 直前と同じ回転は避ける
+      if (run.history.length) {
+        var last = run.history[run.history.length - 1];
+        var tries = 0;
+        while (rot.label === last.label && tries < 6) { rot = rand(BALL_ROTATIONS); tries++; }
+      }
+      var d = sizeVmin() * 1.15;
+      var speed = S.ballSpeed === "random" ? rand(["slow", "mid", "fast"]) : S.ballSpeed;
+      var dir = Math.random() < 0.5 ? "normal" : "reverse";
+      stim.style.display = "none";
+      ball.style.display = "block";
+      ball.style.width = d + "vmin";
+      ball.style.height = d + "vmin";
+      ball.style.setProperty("--seam-angle", rot.angle + "deg");
+      ball.style.setProperty("--gap", Math.round(d * 0.30) + "px");
+      ball.style.setProperty("--travel", Math.round(d * 0.30 + 10) + "px");
+      ball.style.animation = "none";
+      void ball.offsetWidth; // アニメ再スタート
+      if (rot.anim) {
+        ball.style.animation = rot.anim + " " + BALL_SPEEDS[speed] + "s linear infinite " + dir;
+      }
+      run.history.push({ label: rot.label, color: null });
+    } else {
+      var s = S.mode === "number" ? pickNumber() : pickOnce();
+      // 直前と同じ表示は避ける
+      if (run.history.length) {
+        var lastT = run.history[run.history.length - 1].label;
+        var t2 = 0;
+        while (s.text === lastT && t2 < 8) { s = S.mode === "number" ? pickNumber() : pickOnce(); t2++; }
+      }
+      var col = pickColor();
+      ball.style.display = "none";
+      stim.style.display = "block";
+      stim.textContent = s.text;
+      stim.style.fontSize = sizeVmin() + "vmin";
+      stim.style.color = col.hex;
+      run.history.push({ label: s.text, value: s.value, color: col.key });
+    }
+
+    $("hud-count").textContent = run.history.length + " 回";
+    beep();
+
+    var interval = S.tempoType === "fixed"
+      ? S.tempoFixed
+      : (Math.min(S.tempoMin, S.tempoMax) + Math.random() * Math.abs(S.tempoMax - S.tempoMin));
+    run.tickTimer = setTimeout(showTick, interval * 1000);
+  }
+
+  function startWorkout() {
+    persist();
+    $("install-banner").classList.remove("show");
+    $("ios-hint").classList.remove("show");
+    enterFullscreen();
+    acquireWakeLock();
+    if (S.sound) beep(); // ユーザー操作起点で AudioContext を解錠
+
+    $("setup").style.display = "none";
+    $("result").style.display = "none";
+
+    var cd = $("countdown");
+    cd.style.display = "flex";
+    cd.style.background = S.bgBlack ? "#000" : "#fff";
+    cd.style.color = S.bgBlack ? "#fff" : "#111";
+    var n = 3;
+    cd.textContent = n;
+    var cdt = setInterval(function () {
+      n--;
+      if (n > 0) { cd.textContent = n; }
+      else {
+        clearInterval(cdt);
+        cd.style.display = "none";
+        beginRun();
+      }
+    }, 1000);
+  }
+
+  function beginRun() {
+    var stage = $("stage");
+    stage.className = S.bgBlack ? "black" : "white";
+    stage.style.display = "flex";
+    $("hud").style.visibility = "visible";
+    $("hud-timer").style.visibility = S.showTimer ? "visible" : "hidden";
+    $("progress").style.width = "0%";
+
+    run = { startedAt: Date.now(), durationMs: S.duration * 1000, history: [], tickTimer: null, clockTimer: null };
+
+    run.clockTimer = setInterval(function () {
+      if (!run) return;
+      var elapsed = Date.now() - run.startedAt;
+      if (S.duration > 0) {
+        var remain = Math.max(0, run.durationMs - elapsed);
+        var sec = Math.ceil(remain / 1000);
+        $("hud-timer").textContent = Math.floor(sec / 60) + ":" + ("0" + (sec % 60)).slice(-2);
+        $("progress").style.width = Math.min(100, elapsed / run.durationMs * 100) + "%";
+        if (remain <= 0) endWorkout();
+      } else {
+        var s2 = Math.floor(elapsed / 1000);
+        $("hud-timer").textContent = Math.floor(s2 / 60) + ":" + ("0" + (s2 % 60)).slice(-2);
+      }
+    }, 200);
+
+    showTick();
+  }
+
+  function endWorkout() {
+    if (!run) return;
+    var r = run;
+    run = null;
+    clearTimeout(r.tickTimer);
+    clearInterval(r.clockTimer);
+    releaseWakeLock();
+    exitFullscreen();
+    $("stage").style.display = "none";
+    showResult(r);
+  }
+
+  $("stage").addEventListener("click", endWorkout);
+  $("btn-start").addEventListener("click", startWorkout);
+
+  // ---------- 結果 ----------
+  function showResult(r) {
+    var elapsed = Math.round((Date.now() - r.startedAt) / 1000);
+    $("result-meta").textContent =
+      "表示回数 " + r.history.length + " 回 ・ 実施時間 " +
+      Math.floor(elapsed / 60) + "分" + (elapsed % 60) + "秒";
+
+    var answers = $("result-answers");
+    answers.innerHTML = "";
+    var nums = r.history.filter(function (h) { return typeof h.value === "number"; });
+    if (nums.length) {
+      var sum = nums.reduce(function (a, h) { return a + h.value; }, 0);
+      answers.appendChild(answerCard("すべて足した合計", String(sum)));
+      var hasRed = nums.some(function (h) { return h.color === "red"; });
+      var hasBlue = nums.some(function (h) { return h.color === "blue"; });
+      if (hasRed || hasBlue) {
+        var stroop = nums.reduce(function (a, h) { return h.color === "blue" ? a - h.value : a + h.value; }, 0);
+        answers.appendChild(answerCard("ストループ計算（赤=足す / 青=引く、他の色=足す）", String(stroop)));
+      }
+    }
+
+    var hist = $("history");
+    hist.innerHTML = "";
+    r.history.forEach(function (h) {
+      var chip = document.createElement("span");
+      chip.className = "h-chip";
+      chip.textContent = h.label;
+      if (h.color && h.color !== "standard") chip.style.color = COLOR_HEX[h.color];
+      hist.appendChild(chip);
+    });
+
+    $("result").style.display = "block";
+    window.scrollTo(0, 0);
+  }
+
+  function answerCard(label, big) {
+    var d = document.createElement("div");
+    d.className = "answer";
+    d.innerHTML = '<div class="label"></div><div class="big"></div>';
+    d.querySelector(".label").textContent = label;
+    d.querySelector(".big").textContent = big;
+    return d;
+  }
+
+  $("btn-again").addEventListener("click", function () {
+    $("result").style.display = "none";
+    startWorkout();
+  });
+  $("btn-back").addEventListener("click", function () {
+    $("result").style.display = "none";
+    $("setup").style.display = "block";
+    window.scrollTo(0, 0);
+  });
+
+  // ---------- スプラッシュ自動フェード（ハウス標準 1.8秒） ----------
+  setTimeout(function () { $("splash").classList.add("hidden"); }, 1800);
+
+  // ---------- PWA：Service Worker（オフライン＋インストール可能化） ----------
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", function () {
+      navigator.serviceWorker.register("./sw.js").catch(function () {});
+    });
+  }
+
+  function isStandalone() {
+    return window.matchMedia("(display-mode: standalone)").matches || window.navigator.standalone === true;
+  }
+
+  // ---------- インストール案内 ----------
+  var deferredPrompt = null;
+  // 非iPhone（Android/デスクトップChrome等）：ダウンロードポップアップ
+  window.addEventListener("beforeinstallprompt", function (e) {
+    e.preventDefault();
+    deferredPrompt = e;
+    if (!isStandalone() && !run) $("install-banner").classList.add("show");
+  });
+  $("ib-add").addEventListener("click", function () {
+    $("install-banner").classList.remove("show");
+    if (deferredPrompt) { deferredPrompt.prompt(); deferredPrompt = null; }
+  });
+  $("ib-close").addEventListener("click", function () { $("install-banner").classList.remove("show"); });
+  window.addEventListener("appinstalled", function () {
+    $("install-banner").classList.remove("show"); deferredPrompt = null;
+  });
+
+  // iPhone（Safariは自動プロンプト不可）：ホーム画面追加のヒント
+  var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1); // iPadOS
+  if (isIOS && !isStandalone()) {
+    setTimeout(function () {
+      if (run) return;
+      var h = $("ios-hint");
+      h.classList.add("show");
+      setTimeout(function () { h.classList.remove("show"); }, 7000);
+    }, 2400);
+  }
+})();
+</script>
+</body>
+</html>
